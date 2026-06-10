@@ -1,0 +1,6 @@
+flask
+flask-sock
+yfinance
+requests
+websocket-client
+pandas

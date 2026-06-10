@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Antigravity Multi-Chart Terminal</title>
+    <!-- Google Fonts: Outfit for sleek modern UI, JetBrains Mono for monospace tick data -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- TradingView Lightweight Charts stand-alone library -->
+    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-left">
+            <div class="logo-container">
+                <div class="logo-glow"></div>
+                <span class="logo-text">ANTIGRAVITY</span>
+                <span class="logo-subtext">TERMINAL</span>
+            </div>
+            <div id="connection-status" class="status-badge disconnected">
+                <span class="status-dot"></span>
+                <span class="status-label">Disconnected</span>
+            </div>
+        </div>
+
+        <div class="header-right">
+            <div class="selector-container">
+                <span class="selector-label">Charts Grid</span>
+                <div class="grid-buttons">
+                    <button class="grid-btn" data-count="1">1</button>
+                    <button class="grid-btn" data-count="2">2</button>
+                    <button class="grid-btn" data-count="4">4</button>
+                    <button class="grid-btn" data-count="6">6</button>
+                    <button class="grid-btn" data-count="8">8</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="app-content">
+        <!-- Main grid for chart panes, classes grid-1, grid-2, grid-4, grid-6, grid-8 are set dynamically -->
+        <div id="charts-grid" class="charts-grid grid-4">
+            <!-- Dynamic Chart Panes injected here via JavaScript -->
+        </div>
+    </main>
+
+    <!-- Custom Search / Custom Symbol Modal Dialog -->
+    <div id="custom-symbol-modal" class="modal">
+        <div class="modal-content glassmorphism">
+            <h3>Set Custom Symbol</h3>
+            <div class="form-group">
+                <label for="custom-symbol-input">Symbol Ticker</label>
+                <input type="text" id="custom-symbol-input" placeholder="e.g. RELIANCE.NS, BTC, TCS.NS" autocomplete="off">
+                <small>For Indian stocks, append .NS (NSE) or .BO (BSE). For crypto, enter the coin name (e.g. BTC).</small>
+            </div>
+            <div class="modal-actions">
+                <button id="modal-cancel-btn" class="btn btn-secondary">Cancel</button>
+                <button id="modal-save-btn" class="btn btn-primary">Apply</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js"></script>
+</body>
+</html>
