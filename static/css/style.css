@@ -319,6 +319,52 @@ body {
     box-shadow: 0 0 8px var(--color-primary-glow);
 }
 
+/* Indicator and Drawing Tool Buttons */
+.indicator-buttons {
+    display: flex;
+    gap: 6px;
+}
+
+.drawing-tools {
+    display: flex;
+    gap: 6px;
+}
+
+.btn-indicator,
+.btn-drawing {
+    background: rgba(59, 130, 246, 0.1);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    color: var(--color-primary);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    min-width: 28px;
+    text-align: center;
+}
+
+.btn-indicator:hover,
+.btn-drawing:hover {
+    background: var(--color-primary);
+    color: #fff;
+    box-shadow: 0 0 8px var(--color-primary-glow);
+}
+
+.btn-indicator.active,
+.btn-drawing.active {
+    background: var(--color-primary);
+    color: #fff;
+    box-shadow: 0 0 12px var(--color-primary-glow);
+}
+
+/* Drawing Canvas */
+.drawing-canvas {
+    cursor: crosshair;
+}
+
 /* Ticker Bar (under controls) */
 .ticker-bar {
     display: flex;

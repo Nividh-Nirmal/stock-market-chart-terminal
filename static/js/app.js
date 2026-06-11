@@ -20,7 +20,7 @@ const DEFAULT_PANES_CONFIG = [
 // Available options for dropdowns
 const CRYPTO_SYMBOLS = ['BTC', 'ETH', 'SOL', 'ARB', 'OP', 'LINK', 'LTC', 'AVAX', 'SUI', 'APT'];
 const STOCK_SYMBOLS = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'HDFCBANK.NS', 'TATAMOTORS.NS', 'ICICIBANK.NS', 'COALINDIA.NS', 'BHARTIARTL.NS', 'SBIN.NS', 'ITC.NS'];
-const TIMEFRAMES = ['1m', '5m', '15m', '1h', '1d'];
+const TIMEFRAMES = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
 // State variables for Custom Symbol Modal
 let activeModalPaneId = null;
@@ -109,6 +109,13 @@ function initWebSocket() {
                 return;
             }
             
+            // Throttle chart updates to prevent flickering - max 1 update per 500ms
+            const now = Date.now();
+            if (now - pane.lastUpdateTime < 500) {
+                return;
+            }
+            pane.lastUpdateTime = now;
+            
             // Update chart series
             // Lightweight charts series expects { time: unix_sec, open, high, low, close }
             pane.series.update({
@@ -118,6 +125,15 @@ function initWebSocket() {
                 low: tick.low,
                 close: tick.close
             });
+            
+            // Update volume indicator if enabled
+            if (pane.volumeSeries && pane.indicators.volume) {
+                pane.volumeSeries.update({
+                    time: tick.time,
+                    value: tick.volume,
+                    color: tick.close >= tick.open ? '#10b98180' : '#ef444480'
+                });
+            }
             
             // Update ticker UI and flash color
             updateTickerUI(paneId, tick.close, tick.volume);
@@ -278,6 +294,20 @@ function createChartPane(id, parentEl) {
             </select>
         </div>
     `;
+
+    const indicatorButtonsHtml = `
+        <div class="indicator-buttons">
+            <button class="btn-indicator volume-toggle" data-pane-id="${id}" title="Toggle Volume Indicator">📊</button>
+        </div>
+    `;
+
+    const drawingToolsHtml = `
+        <div class="drawing-tools">
+            <button class="btn-drawing line-tool" data-pane-id="${id}" title="Draw Line">📍</button>
+            <button class="btn-drawing rect-tool" data-pane-id="${id}" title="Draw Rectangle">▭</button>
+            <button class="btn-drawing clear-tool" data-pane-id="${id}" title="Clear Drawings">🗑️</button>
+        </div>
+    `;
     
     paneEl.innerHTML = `
         <div class="pane-controls">
@@ -287,6 +317,8 @@ function createChartPane(id, parentEl) {
                 ${symbolSelectHtml}
                 <button class="btn-custom custom-symbol-btn" data-pane-id="${id}">Custom Ticker</button>
                 ${timeframeSelectHtml}
+                ${indicatorButtonsHtml}
+                ${drawingToolsHtml}
             </div>
         </div>
         
@@ -312,12 +344,15 @@ function createChartPane(id, parentEl) {
                 <button class="btn btn-secondary retry-btn" data-pane-id="${id}" style="margin-top: 8px; padding: 4px 10px; font-size: 0.75rem;">Retry</button>
             </div>
             <div class="chart-canvas" id="canvas-${id}" style="width: 100%; height: 100%;"></div>
+            <canvas class="drawing-canvas" id="drawing-canvas-${id}" style="position: absolute; top: 0; left: 0; display: none; cursor: crosshair;"></canvas>
         </div>
     `;
     
     parentEl.appendChild(paneEl);
     
     // Store in global state
+    const savedIndicators = JSON.parse(localStorage.getItem('paneIndicators') || '{}');
+    
     activePanes[id] = {
         paneEl: paneEl,
         source: config.source,
@@ -325,7 +360,14 @@ function createChartPane(id, parentEl) {
         timeframe: config.timeframe,
         lastPrice: null,
         firstPrice: null,
-        wsSubscribed: false
+        wsSubscribed: false,
+        lastUpdateTime: 0,
+        volumeSeries: null,
+        indicators: savedIndicators[id] || { volume: true },
+        drawings: [],
+        drawingMode: null,
+        drawingStart: null,
+        isDrawing: false
     };
     
     // Populate symbol options
@@ -336,6 +378,12 @@ function createChartPane(id, parentEl) {
     
     // Initialize TradingView Lightweight Chart
     initTradingViewChart(id);
+    
+    // Set indicator button active states
+    const volumeToggle = paneEl.querySelector('.volume-toggle');
+    if (volumeToggle && activePanes[id].indicators.volume) {
+        volumeToggle.classList.add('active');
+    }
     
     // Load historical candles
     loadChartHistory(id);
@@ -370,6 +418,10 @@ function bindPaneEvents(paneId) {
     const timeframeSelect = paneEl.querySelector('.timeframe-select');
     const customBtn = paneEl.querySelector('.custom-symbol-btn');
     const retryBtn = paneEl.querySelector('.retry-btn');
+    const volumeToggle = paneEl.querySelector('.volume-toggle');
+    const lineToolBtn = paneEl.querySelector('.line-tool');
+    const rectToolBtn = paneEl.querySelector('.rect-tool');
+    const clearToolBtn = paneEl.querySelector('.clear-tool');
     
     sourceSelect.addEventListener('change', (e) => {
         const oldSource = activePanes[paneId].source;
@@ -422,6 +474,29 @@ function bindPaneEvents(paneId) {
     
     retryBtn.addEventListener('click', () => {
         loadChartHistory(paneId);
+    });
+
+    // Indicator controls
+    volumeToggle.addEventListener('click', () => {
+        toggleIndicator(paneId, 'volume');
+        volumeToggle.classList.toggle('active');
+    });
+
+    // Drawing tools
+    lineToolBtn.addEventListener('click', () => {
+        toggleDrawingMode(paneId, 'line');
+        lineToolBtn.classList.toggle('active');
+        rectToolBtn.classList.remove('active');
+    });
+
+    rectToolBtn.addEventListener('click', () => {
+        toggleDrawingMode(paneId, 'rect');
+        rectToolBtn.classList.toggle('active');
+        lineToolBtn.classList.remove('active');
+    });
+
+    clearToolBtn.addEventListener('click', () => {
+        clearDrawings(paneId);
     });
 }
 
@@ -479,8 +554,26 @@ function initTradingViewChart(paneId) {
         wickDownColor: '#ef4444',
     });
     
+    // Add Volume Histogram Series with right scale
+    const volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
+        color: '#2962FF',
+        priceFormat: {
+            type: 'volume',
+        },
+        priceScaleId: 'right-volume',
+    });
+    
+    // Configure the volume price scale
+    chart.priceScale('right-volume').applyOptions({
+        scaleMargins: {
+            top: 0.75,
+            bottom: 0.0,
+        },
+    });
+    
     pane.chart = chart;
     pane.series = series;
+    pane.volumeSeries = volumeSeries;
     
     // Create a ResizeObserver to automatically resize chart to fit container dimensions
     const resizeObserver = new ResizeObserver((entries) => {
@@ -523,6 +616,16 @@ async function loadChartHistory(paneId) {
         
         // Populate chart
         pane.series.setData(data);
+        
+        // Populate volume indicator
+        if (pane.volumeSeries && pane.indicators.volume) {
+            const volumeData = data.map(candle => ({
+                time: candle.time,
+                value: candle.volume,
+                color: candle.close >= candle.open ? '#10b98180' : '#ef444480'
+            }));
+            pane.volumeSeries.setData(volumeData);
+        }
         
         // Cache initial prices for percentage change calculation
         const firstBar = data[0];
@@ -698,3 +801,160 @@ function closeCustomSymbolModal() {
     activeModalPaneId = null;
     modalBackupSymbol = null;
 }
+
+// --- Indicator Management ---
+function toggleIndicator(paneId, indicatorType) {
+    const pane = activePanes[paneId];
+    if (!pane) return;
+
+    pane.indicators[indicatorType] = !pane.indicators[indicatorType];
+    
+    if (indicatorType === 'volume') {
+        if (pane.volumeSeries) {
+            pane.volumeSeries.applyOptions({ visible: pane.indicators.volume });
+        }
+    }
+
+    // Save indicator preferences
+    const savedIndicators = JSON.parse(localStorage.getItem('paneIndicators') || '{}');
+    savedIndicators[paneId] = pane.indicators;
+    localStorage.setItem('paneIndicators', JSON.stringify(savedIndicators));
+}
+
+// --- Drawing Tools Management ---
+function toggleDrawingMode(paneId, mode) {
+    const pane = activePanes[paneId];
+    if (!pane) return;
+
+    if (pane.drawingMode === mode) {
+        pane.drawingMode = null;
+    } else {
+        pane.drawingMode = mode;
+    }
+
+    const drawingCanvas = pane.paneEl.querySelector('.drawing-canvas');
+    if (drawingCanvas) {
+        if (pane.drawingMode) {
+            setupDrawingCanvas(paneId);
+            drawingCanvas.style.display = 'block';
+        } else {
+            drawingCanvas.style.display = 'none';
+        }
+    }
+}
+
+function setupDrawingCanvas(paneId) {
+    const pane = activePanes[paneId];
+    const drawingCanvas = pane.paneEl.querySelector('.drawing-canvas');
+    const container = pane.paneEl.querySelector('.chart-container');
+    
+    if (!drawingCanvas || !container) return;
+
+    // Set canvas size to match container
+    drawingCanvas.width = container.offsetWidth;
+    drawingCanvas.height = container.offsetHeight;
+
+    const ctx = drawingCanvas.getContext('2d');
+
+    drawingCanvas.addEventListener('mousedown', (e) => {
+        if (!pane.drawingMode) return;
+        pane.isDrawing = true;
+        const rect = drawingCanvas.getBoundingClientRect();
+        pane.drawingStart = {
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top
+        };
+    });
+
+    drawingCanvas.addEventListener('mousemove', (e) => {
+        if (!pane.isDrawing || !pane.drawingStart) return;
+        
+        // Clear and redraw all existing drawings
+        ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+        drawExistingDrawings(ctx, pane);
+
+        const rect = drawingCanvas.getBoundingClientRect();
+        const currentX = e.clientX - rect.left;
+        const currentY = e.clientY - rect.top;
+
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 2;
+
+        if (pane.drawingMode === 'line') {
+            ctx.beginPath();
+            ctx.moveTo(pane.drawingStart.x, pane.drawingStart.y);
+            ctx.lineTo(currentX, currentY);
+            ctx.stroke();
+        } else if (pane.drawingMode === 'rect') {
+            ctx.strokeRect(
+                pane.drawingStart.x,
+                pane.drawingStart.y,
+                currentX - pane.drawingStart.x,
+                currentY - pane.drawingStart.y
+            );
+        }
+    });
+
+    drawingCanvas.addEventListener('mouseup', (e) => {
+        if (!pane.isDrawing || !pane.drawingStart) return;
+        
+        pane.isDrawing = false;
+
+        const rect = drawingCanvas.getBoundingClientRect();
+        const endX = e.clientX - rect.left;
+        const endY = e.clientY - rect.top;
+
+        pane.drawings.push({
+            type: pane.drawingMode,
+            startX: pane.drawingStart.x,
+            startY: pane.drawingStart.y,
+            endX: endX,
+            endY: endY,
+            color: '#3b82f6'
+        });
+
+        pane.drawingStart = null;
+        
+        // Redraw all
+        ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+        drawExistingDrawings(ctx, pane);
+    });
+
+    // Initial draw existing drawings
+    ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+    drawExistingDrawings(ctx, pane);
+}
+
+function drawExistingDrawings(ctx, pane) {
+    pane.drawings.forEach(drawing => {
+        ctx.strokeStyle = drawing.color;
+        ctx.lineWidth = 2;
+
+        if (drawing.type === 'line') {
+            ctx.beginPath();
+            ctx.moveTo(drawing.startX, drawing.startY);
+            ctx.lineTo(drawing.endX, drawing.endY);
+            ctx.stroke();
+        } else if (drawing.type === 'rect') {
+            ctx.strokeRect(
+                drawing.startX,
+                drawing.startY,
+                drawing.endX - drawing.startX,
+                drawing.endY - drawing.startY
+            );
+        }
+    });
+}
+
+function clearDrawings(paneId) {
+    const pane = activePanes[paneId];
+    if (!pane) return;
+
+    pane.drawings = [];
+    const drawingCanvas = pane.paneEl.querySelector('.drawing-canvas');
+    if (drawingCanvas) {
+        const ctx = drawingCanvas.getContext('2d');
+        ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+    }
+}
+

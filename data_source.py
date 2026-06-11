@@ -18,6 +18,7 @@ TIMEFRAME_MAP_YF = {
     '5m': '5m',
     '15m': '15m',
     '1h': '1h',
+    '4h': '1h',
     '1d': '1d'
 }
 
@@ -27,7 +28,7 @@ def get_yfinance_period(timeframe):
         return '5d'  # yfinance limit for 1m is 7d
     elif timeframe in ('5m', '15m'):
         return '1mo'
-    elif timeframe == '1h':
+    elif timeframe in ('1h', '4h'):
         return '3mo'
     else:  # '1d'
         return '1y'
@@ -428,6 +429,7 @@ class SubscriptionManager:
                         '5m': 300,
                         '15m': 900,
                         '1h': 3600,
+                        '4h': 14400,
                         '1d': 86400
                     }.get(timeframe, 60)
                     
